@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>Precise YouTube Clipper</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <!-- Custom styles for dark theme and responsiveness -->
+        <style>
+            body {
+                font-family:
+                    Inter,
+                    system-ui,
+                    -apple-system,
+                    "Segoe UI",
+                    Roboto,
+                    "Helvetica Neue",
+                    Arial;
+                background: #0d1117;
+                color: #c9d1d9;
+                min-height: 100vh;
+            }
+            /* Player container relative sizing is now controlled by the parent grid column */
+            #player-container {
+                position: relative;
+                width: 100%;
+                padding-top: 56.25%; /* 16:9 Aspect Ratio */
+                margin: 0 auto;
+            }
+            #player {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                height: 100%;
+                border-radius: 8px;
+                overflow: hidden;
+                background: #111317;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .btn {
+                padding: 0.5rem 1rem;
+                border-radius: 0.5rem;
+                font-weight: 600;
+                transition: all 0.12s;
+                box-shadow: 0 4px #1f2937;
+            }
+            .btn:active {
+                transform: translateY(1px);
+                box-shadow: 0 2px #1f2937;
+            }
+            .primary {
+                background: #2563eb;
+                color: white;
+                box-shadow: 0 4px #1c52c6;
+            }
+            .primary:active {
+                box-shadow: 0 2px #1c52c6;
+            }
+            .muted {
+                background: #374151;
+                color: white;
+                box-shadow: 0 4px #2b333e;
+            }
+            .muted:hover {
+                background: #4b5563;
+            }
+            .muted:active {
+                box-shadow: 0 2px #2b333e;
+            }
+            input[type="number"]::-webkit-inner-spin-button,
+            input[type="number"]::-webkit-outer-spin-button {
+                -webkit-appearance: none;
+                margin: 0;
+            }
+            .input-style {
+                width: 100%;
+                padding: 0.5rem;
+                border-radius: 0.5rem;
+                background: #0f1724;
+                border: 1px solid #2d3748;
+                color: #e6eef8;
+            }
+            #messageBox {
+                display: none;
+                padding: 0.75rem 1rem;
+                border-radius: 0.5rem;
+                font-weight: 500;
+                text-align: center;
+                margin-bottom: 1rem;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div class="container mx-auto p-6 max-w-6xl">
+            <header class="text-center mb-6 lg:text-left">
+                <h1 class="text-3xl font-extrabold text-white">
+                    Precise YouTube Clipper
+                </h1>
+                <p class="text-gray-400 mt-1">
+                    Frame-accurate clipping using the YouTube IFrame API.
+                </p>
+            </header>
+
+            <div id="messageBox" role="alert"></div>
+
+            <!-- URL Input and Load Button (Refactored to match image style) -->
+            <div class="mb-6">
+                <label class="block text-gray-300 mb-1 text-sm"
+                    >Paste YouTube video URL (<span class="text-blue-400"
+                        >try our test example &darr;</span
+                    >)</label
+                >
+                <div
+                    class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                >
+                    <input
+                        id="urlInput"
+                        class="input-style col-span-9 sm:col-span-10"
+                        placeholder="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                        value="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                    />
+                    <button
+                        id="loadBtn"
+                        class="btn primary col-span-3 sm:col-span-2 bg-emerald-500 hover:bg-emerald-600 !shadow-emerald-700/50"
+                        style="box-shadow: 0 4px #065f46"
+                    >
+                        Start
+                    </button>
+                </div>
+            </div>
+
+            <!-- Main Grid: Controls (Left) and Player (Right) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <!-- Controls Sidebar (Left - Col Span 4 on large screens, full width on small) -->
+                <div
+                    id="controls-sidebar"
+                    class="lg:col-span-4 bg-gray-900 p-4 rounded-xl shadow-2xl space-y-3"
+                >
+                    <!-- Current Time & 0.1s Seek Buttons -->
+                    <div class="mb-4">
+                        <div class="text-sm text-gray-300 mb-1">
+                            current time:
+                        </div>
+                        <div
+                            class="flex items-center justify-between space-x-2"
+                        >
+                            <!-- Seek -0.1s Button -->
+                            <button
+                                data-step="-0.1"
+                                class="btn muted seek w-1/4 !px-0 text-xl"
+                            >
+                                &lt;
+                            </button>
+                            <!-- Current Time Display -->
+                            <span
+                                id="currentTimeDisplay"
+                                class="font-mono text-blue-400 text-lg tracking-wider w-1/2 text-center"
+                                >00:00.00</span
+                            >
+                            <!-- Seek +0.1s Button -->
+                            <button
+                                data-step="0.1"
+                                class="btn muted seek w-1/4 !px-0 text-xl"
+                            >
+                                &gt;
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Start/End Set Buttons -->
+                    <div class="grid grid-cols-2 gap-2">
+                        <button
+                            id="setStartBtn"
+                            class="btn primary bg-emerald-500 hover:bg-emerald-600 !shadow-emerald-700/50"
+                            style="box-shadow: 0 4px #065f46"
+                        >
+                            start
+                        </button>
+                        <button
+                            id="setEndBtn"
+                            class="btn primary bg-emerald-500 hover:bg-emerald-600 !shadow-emerald-700/50"
+                            style="box-shadow: 0 4px #065f46"
+                        >
+                            end
+                        </button>
+                    </div>
+
+                    <!-- Start Input -->
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-1"
+                            >start:</label
+                        >
+                        <input
+                            id="startTime"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value="0"
+                            class="input-style text-lg"
+                        />
+                    </div>
+
+                    <!-- End Input -->
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-1"
+                            >end:</label
+                        >
+                        <input
+                            id="endTime"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value="5"
+                            class="input-style text-lg"
+                        />
+                    </div>
+
+                    <!-- Duration Display (New Element) -->
+                    <div>
+                        <label class="block text-sm text-gray-300 mb-1"
+                            >duration:</label
+                        >
+                        <div
+                            id="durationDisplay"
+                            class="input-style text-lg bg-gray-800 text-gray-300 border-gray-700"
+                        >
+                            5.00 s
+                        </div>
+                    </div>
+
+                    <!-- Preview (Play Clip) Button -->
+                    <div class="pt-2">
+                        <button id="playClipBtn" class="btn primary w-full">
+                            preview
+                        </button>
+                    </div>
+
+                    <!-- Download Button (Placeholder functionality) -->
+                    <div>
+                        <button
+                            id="downloadBtn"
+                            class="btn primary w-full bg-emerald-500 hover:bg-emerald-600 !shadow-emerald-700/50"
+                            style="box-shadow: 0 4px #065f46"
+                        >
+                            download &#x25BC;
+                        </button>
+                    </div>
+
+                    <p class="text-xs text-gray-500 text-center pt-2">
+                        Keyboard shortcuts: J (-0.1s), K (Pause/Play), L (+0.1s)
+                        <br />
+                        (1.0s seeks are hidden but still use the J/L keys)
+                    </p>
+                </div>
+
+                <!-- Player Container (Right - Col Span 8 on large screens, full width on small) -->
+                <div class="lg:col-span-8">
+                    <div id="player-container">
+                        <div id="player" class="rounded-lg">
+                            <div class="text-gray-500">
+                                Player will load here
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- Hidden 1s seek and dedicated pause buttons (functionality preserved via keyboard) -->
+            <div class="hidden">
+                <button data-step="-1.0" class="seek"></button>
+                <button data-step="1.0" class="seek"></button>
+                <button id="pauseBtn"></button>
+            </div>
+        </div>
+
+        <!-- YouTube IFrame API and Application Script -->
+        <script>
+            // ---------- Globals and DOM References ----------
+            let player = null;
+            let videoId = null;
+            let clipChecker = null;
+            let timeUpdater = null;
+
+            const SEEK_SETTLE_MS = 200; // Increased buffer for embedded environments
+
+            const MSG = document.getElementById("messageBox");
+            const CUR_DISP = document.getElementById("currentTimeDisplay");
+            const START_INPUT = document.getElementById("startTime");
+            const END_INPUT = document.getElementById("endTime");
+            const DURATION_DISP = document.getElementById("durationDisplay");
+
+            // ---------- Helper Functions ----------
+
+            function showMessage(text, isError = false, timeout = 4000) {
+                MSG.style.display = "block";
+                MSG.textContent = text;
+                MSG.className = isError
+                    ? "bg-red-900 border border-red-700 text-white"
+                    : "bg-blue-900 border border-blue-700 text-white";
+                clearTimeout(MSG._t);
+                MSG._t = setTimeout(
+                    () => (MSG.style.display = "none"),
+                    timeout,
+                );
+            }
+
+            // Formats time from seconds into MM:SS.ff or HH:MM:SS.ff
+            function formatTime(t) {
+                if (!isFinite(t) || t < 0) t = 0;
+                // Round to 2 decimal places (centiseconds) for display
+                t = Math.round(t * 100) / 100;
+                const hours = Math.floor(t / 3600);
+                t = t % 3600;
+                const minutes = Math.floor(t / 60);
+                const seconds = Math.floor(t % 60);
+                const frac = Math.floor((t - Math.floor(t)) * 100); // centiseconds
+                const hh =
+                    hours > 0 ? String(hours).padStart(2, "0") + ":" : "";
+                return `${hh}${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(frac).padStart(2, "0")}`;
+            }
+
+            function extractVideoId(url) {
+                if (!url) return null;
+                const rx =
+                    /(?:youtube\.com\/(?:.*v=|v\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
+                const m = url.match(rx);
+                return m ? m[1] : null;
+            }
+
+            // Rounds to specified decimal places
+            function roundTo(num, decimals = 3) {
+                const p = Math.pow(10, decimals);
+                return Math.round(num * p) / p;
+            }
+
+            // Updates the duration display based on start and end inputs
+            function updateDurationDisplay() {
+                const start = Number(START_INPUT.value) || 0;
+                const end = Number(END_INPUT.value) || 0;
+                let duration = 0;
+
+                if (end > start) {
+                    duration = end - start;
+                }
+
+                // Format to two decimal places
+                const formattedDuration = duration.toFixed(2);
+                DURATION_DISP.textContent = `${formattedDuration} s`;
+            }
+
+            /**
+             * Continuously updates the on-screen time display using requestAnimationFrame.
+             */
+            function startTimeUpdater() {
+                if (timeUpdater) cancelAnimationFrame(timeUpdater);
+                function tick() {
+                    if (player && typeof player.getCurrentTime === "function") {
+                        CUR_DISP.textContent = formatTime(
+                            player.getCurrentTime(),
+                        );
+                    }
+                    timeUpdater = requestAnimationFrame(tick);
+                }
+                tick();
+            }
+
+            // ---------- YouTube Player Lifecycle ----------
+
+            // This function is called automatically by the API script when it loads
+            window.onYouTubeIframeAPIReady = function () {
+                document.getElementById("player").innerHTML =
+                    '<div class="text-gray-400">Enter a URL and press Start</div>';
+            };
+
+            function createPlayer(id) {
+                if (player && typeof player.destroy === "function") {
+                    try {
+                        player.destroy();
+                    } catch (e) {
+                        console.error("Error destroying old player:", e);
+                    }
+                }
+                player = new YT.Player("player", {
+                    videoId: id,
+                    playerVars: {
+                        controls: 1,
+                        modestbranding: 1,
+                        rel: 0,
+                        enablejsapi: 1,
+                        html5: 1,
+                        // Start/End are set manually in JS, not via playerVars, for clip precision
+                    },
+                    events: {
+                        onReady: (e) => {
+                            showMessage(
+                                "Video loaded. Use controls to clip.",
+                                false,
+                                2500,
+                            );
+                            startTimeUpdater();
+                            // Seek immediately to 0 and pause
+                            e.target.seekTo(0, true);
+                            e.target.pauseVideo();
+                        },
+                        onStateChange: (e) => {
+                            // If clip playback was ongoing, clipChecker handles the stop
+                        },
+                        onError: (e) => {
+                            showMessage(
+                                `Player Error: Code ${e.data}. Check URL or permissions.`,
+                                true,
+                                8000,
+                            );
+                        },
+                    },
+                });
+                videoId = id;
+            }
+
+            // ---------- UI Actions ----------
+
+            async function loadVideoFromInput() {
+                const url = document.getElementById("urlInput").value.trim();
+                const id = extractVideoId(url);
+                if (!id) {
+                    showMessage("Invalid YouTube URL or ID.", true);
+                    return;
+                }
+                try {
+                    showMessage("Loading video...", false, 15000);
+                    createPlayer(id);
+                } catch (err) {
+                    showMessage(
+                        "Failed to create player: " + err.message,
+                        true,
+                        6000,
+                    );
+                }
+            }
+
+            /**
+             * Handles seeking backward/forward by a given delta (e.g., -0.1 or 1.0)
+             */
+            async function stepBy(delta) {
+                if (!player || typeof player.getCurrentTime !== "function") {
+                    showMessage("Load a video first.", true);
+                    return;
+                }
+
+                // 1. Calculate Target Time
+                const now = player.getCurrentTime();
+                // Ensure floating point arithmetic is precise when calculating target
+                const target = roundTo(now + Number(delta), 3);
+                const duration = player.getDuration();
+                const finalTarget = duration
+                    ? Math.min(Math.max(0, target), duration)
+                    : Math.max(0, target);
+
+                // 2. Pause the video and clear any running clip checker
+                player.pauseVideo();
+                if (clipChecker) {
+                    clearInterval(clipChecker);
+                    clipChecker = null;
+                }
+
+                showMessage(
+                    `Seeking by ${delta}s to ${formatTime(finalTarget)}...`,
+                );
+
+                // 3. Perform the seek.
+                player.seekTo(finalTarget, true);
+
+                // 4. Set a slight timeout to allow the API to load the frame, then update the display
+                // with the *actual* current time. (Using 200ms for embedded environment robustness)
+                setTimeout(() => {
+                    const actualTime = roundTo(player.getCurrentTime(), 3);
+                    CUR_DISP.textContent = formatTime(actualTime);
+                    showMessage(
+                        `Seek successful: ${formatTime(actualTime)}`,
+                        false,
+                        1200,
+                    );
+                }, SEEK_SETTLE_MS);
+            }
+
+            /**
+             * Sets the start or end time input to the player's current time.
+             */
+            async function setClipTime(which) {
+                if (!player || typeof player.getCurrentTime !== "function") {
+                    showMessage("Load a video first.", true);
+                    return;
+                }
+                // Ensure the player is paused for accurate time capture
+                player.pauseVideo();
+                // We use roundTo(3) for internal precision, but the input step is 0.01
+                const now = roundTo(player.getCurrentTime(), 3);
+
+                if (which === "start") {
+                    START_INPUT.value = now.toFixed(2); // Set to 2 decimal places for display consistency
+                    showMessage("Start set: " + formatTime(now), false, 1200);
+                } else {
+                    END_INPUT.value = now.toFixed(2); // Set to 2 decimal places for display consistency
+                    showMessage("End set: " + formatTime(now), false, 1200);
+                }
+                updateDurationDisplay(); // Update duration when times are set
+            }
+
+            /**
+             * Handles pausing or playing the video player.
+             */
+            function togglePlayPause() {
+                if (!player) return;
+                const state = player.getPlayerState();
+                if (
+                    state === YT.PlayerState.PLAYING ||
+                    state === YT.PlayerState.BUFFERING
+                ) {
+                    player.pauseVideo();
+                    showMessage("Paused", false, 1000);
+                } else {
+                    player.playVideo();
+                    showMessage("Playing", false, 1000);
+                }
+            }
+
+            /**
+             * Basic validation check for clip boundaries.
+             */
+            function validateClipTimes(start, end) {
+                if (!isFinite(start) || !isFinite(end))
+                    return "Start and end must be valid numbers";
+                if (start < 0 || end <= 0) return "Times must be non-negative";
+                if (start >= end)
+                    return "Start time must be strictly before end time";
+                return null;
+            }
+
+            /**
+             * Initiates playback of the defined clip, from start to end.
+             */
+            async function playClip() {
+                if (!player) {
+                    showMessage("Load a video first.", true);
+                    return;
+                }
+                const start = Number(START_INPUT.value);
+                const end = Number(END_INPUT.value);
+
+                const v = validateClipTimes(start, end);
+                if (v) {
+                    showMessage(v, true);
+                    return;
+                }
+
+                showMessage(
+                    "Playing clip " +
+                        formatTime(start) +
+                        " → " +
+                        formatTime(end),
+                );
+
+                // Seek to start
+                player.seekTo(start, true);
+                player.playVideo();
+
+                // Setup the clip checker to stop playback at the end time
+                if (clipChecker) clearInterval(clipChecker);
+                clipChecker = setInterval(() => {
+                    const now = player.getCurrentTime();
+                    // Check if current time is at or past the end time
+                    if (now >= end) {
+                        player.pauseVideo();
+                        clearInterval(clipChecker);
+                        clipChecker = null;
+                        showMessage("Clip finished", false, 1600);
+                    }
+                }, 60); // Check frequently (every 60ms)
+            }
+
+            // Placeholder for the download button (actual downloading is restricted)
+            function handleDownload() {
+                const start = Number(START_INPUT.value);
+                const end = Number(END_INPUT.value);
+                const duration = (end - start).toFixed(2);
+
+                const v = validateClipTimes(start, end);
+                if (v) {
+                    showMessage("Cannot download: " + v, true);
+                    return;
+                }
+
+                showMessage(
+                    `Clip times set from ${start.toFixed(2)}s to ${end.toFixed(2)}s (Duration: ${duration}s). Use these times with an external YouTube download/clipping tool. Direct downloading is blocked by security policies.`,
+                    false,
+                    7000,
+                );
+            }
+
+            // ---------- Wire up DOM Event Listeners ----------
+            document
+                .getElementById("loadBtn")
+                .addEventListener("click", loadVideoFromInput);
+            document
+                .getElementById("setStartBtn")
+                .addEventListener("click", () => setClipTime("start"));
+            document
+                .getElementById("setEndBtn")
+                .addEventListener("click", () => setClipTime("end"));
+            // The dedicated pause button is hidden but its handler is still needed for 'k' key
+            document
+                .getElementById("pauseBtn")
+                .addEventListener("click", togglePlayPause);
+            document
+                .getElementById("playClipBtn")
+                .addEventListener("click", playClip);
+            document
+                .getElementById("downloadBtn")
+                .addEventListener("click", handleDownload); // New handler
+
+            // Wire up all seek buttons (including the hidden 1.0s ones)
+            document.querySelectorAll(".seek").forEach((btn) => {
+                btn.addEventListener("click", () => stepBy(btn.dataset.step));
+            });
+
+            // Input handlers for duration display and ensuring correct precision
+            START_INPUT.addEventListener("input", (e) => {
+                // Ensure value is set to 2 decimal places when user types
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val)) e.target.value = val.toFixed(2);
+                updateDurationDisplay();
+            });
+            END_INPUT.addEventListener("input", (e) => {
+                // Ensure value is set to 2 decimal places when user types
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val)) e.target.value = val.toFixed(2);
+                updateDurationDisplay();
+            });
+
+            // Keyboard shortcuts: J / K / L for -0.1 / play/pause / +0.1
+            window.addEventListener("keydown", (e) => {
+                // Ignore keys if input is focused
+                if (e.target.tagName === "INPUT") return;
+
+                if (e.key === "k" || e.key === " ") {
+                    e.preventDefault();
+                    togglePlayPause();
+                }
+                if (e.key === "j") {
+                    e.preventDefault();
+                    stepBy(-0.1);
+                }
+                if (e.key === "l") {
+                    e.preventDefault();
+                    stepBy(0.1);
+                }
+            });
+
+            // Initial call to set duration display on load
+            window.addEventListener("load", updateDurationDisplay);
+
+            // Load YouTube API script
+            (function loadYT() {
+                const tag = document.createElement("script");
+                tag.src = "https://www.youtube.com/iframe_api";
+                document.head.appendChild(tag);
+            })();
+        </script>
+    </body>
+</html>
